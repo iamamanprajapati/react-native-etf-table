@@ -1,123 +1,92 @@
 # react-native-etf-table
 
-A virtualized ETF table for React Native with horizontal and vertical scrolling.
+A searchable, sortable ETF table for React Native. The first column stays pinned so you can keep the ETF symbol in view while you swipe through price, returns, and volume.
 
-## Features
+## What's new in v2
 
-- ✅ Horizontal and vertical scrolling
-- ✅ Pinned first column and native-driven horizontal scrolling shared by the header and rows
-- ✅ Windowed rendering for long ETF lists
-- ✅ Optional search across row fields and a row press callback
-- ✅ Fully customizable styling (colors, sizes, themes)
-- ✅ Shared column widths for the header and rows
-- ✅ Light and dark theme support
-- ✅ Custom cell rendering
-- ✅ Column sorting with customizable icons
-- ✅ TypeScript support
-- ✅ Zero dependencies (only React Native peer dependencies)
+- **Virtualized rows.** The table starts with 16 rows and renders more as you scroll. In a local render test with 321 sample ETFs, v1 mounted all 321 on first render and v2 mounted 16.
+- **Synchronized columns.** A shared native-driven horizontal scroll keeps headings aligned with their values.
+- **Search and row actions.** Filter by symbol, index, or category with `searchKeys`, and open an ETF's details with `onRowPress`.
+- **Dark mode and custom cells.** Add a second line to the pinned cell, format returns, or supply a sparkline renderer. React and React Native are the only peer dependencies.
 
-## Installation
+## Install
 
 ```bash
 npm install react-native-etf-table
 ```
 
-or
+## Build a searchable ETF screen
 
-```bash
-yarn add react-native-etf-table
-```
-
-## Basic Usage
+This example pins the symbol and index, starts with the biggest daily change first, and opens a sample detail alert when you tap a row. Swipe horizontally to see additional columns on narrow screens.
 
 ```jsx
 import React from 'react';
-import ETFTableNative from 'react-native-etf-table';
-
-const App = () => {
-  const data = [
-    { name: 'SPY', '1d': 0.45, '1w': 1.23, '1m': 3.45, volume: '85M' },
-    { name: 'QQQ', '1d': 0.82, '1w': 2.15, '1m': 5.67, volume: '52M' },
-  ];
-
-  const columns = [
-    { key: 'name', label: 'ETF', width: 80 },
-    { key: '1d', label: '1D %', width: 80, isReturn: true },
-    { key: '1w', label: '1W %', width: 80, isReturn: true },
-    { key: '1m', label: '1M %', width: 80, isReturn: true },
-    { key: 'volume', label: 'Volume', width: 80 },
-  ];
-
-  return (
-    <ETFTableNative
-      data={data}
-      columns={columns}
-    />
-  );
-};
-
-export default App;
-```
-
-## ETF Screener layout
-
-Give the table a parent with a bounded height, such as a screen with `flex: 1`. Pass a stable key for each ETF and keep the column configuration and search keys outside the screen component. Pass a `renderTrend` function that renders a sparkline from your app's chart component.
-
-```jsx
-import { Text, View } from 'react-native';
+import { Alert, Text, View } from 'react-native';
 import { ETFTableNative } from 'react-native-etf-table';
 
-const columns = [
-  { key: 'symbol', label: 'ETF', width: 110, align: 'left' },
-  { key: 'spark1m', label: 'Trend', width: 58, sortable: false },
-  { key: 'currentPrice', label: 'Price', width: 68, align: 'right' },
-  { key: 'changePercent', label: 'Change', width: 78, align: 'right', isReturn: true },
+const rows = [
+  { symbol: 'SAMPLE50', index: 'Nifty 50', category: 'Equity', price: 251.65, change: 1.24, volume: 325000 },
+  { symbol: 'SAMPLEGOLD', index: 'Domestic Gold', category: 'Gold', price: 82.50, change: -0.48, volume: 86000 },
 ];
-const searchKeys = ['symbol', 'underlyingAsset', 'category'];
-const getKey = (row) => row.symbol;
 
-export function ScreenerList({ rows, openETF, renderTrend }) {
+const columns = [
+  { key: 'symbol', label: 'ETF', width: 128, align: 'left' },
+  { key: 'price', label: 'Price', width: 86, align: 'right' },
+  { key: 'change', label: 'Change', width: 96, align: 'right', isReturn: true },
+  { key: 'volume', label: 'Volume', width: 104, align: 'right' },
+];
+
+const searchKeys = ['symbol', 'index', 'category'];
+const keyExtractor = (row) => row.symbol;
+const onRowPress = (row) => Alert.alert(row.symbol, row.index);
+
+function renderSymbol(symbol, column, row) {
   return (
-    <ETFTableNative
-      data={rows}
-      columns={columns}
-      keyExtractor={getKey}
-      searchKeys={searchKeys}
-      searchPlaceholder="Search symbol, index or category"
-      onRowPress={openETF}
-      theme="dark"
-      showHeader={false}
-      showFooter={false}
-      cellHeight={56}
-      cellMinWidth={58}
-      cellPadding={6}
-      alternateRowColor="#20293a"
-      autoSizeColumns={false}
-      initialSortColumn="changePercent"
-      initialSortDirection="desc"
-      renderFixedCell={(symbol, _, row) => (
-        <View>
-          <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '700' }}>{symbol}</Text>
-          <Text numberOfLines={1} style={{ color: '#aab4c6' }}>{row.underlyingAsset}</Text>
-        </View>
-      )}
-      renderCell={(value, column) => {
-        if (column.key === 'spark1m') return renderTrend(value);
-        if (value == null) return <Text style={{ color: '#aab4c6' }}>—</Text>;
-        if (column.key === 'currentPrice') {
-          return <Text style={{ color: '#fff' }}>₹{value.toFixed(2)}</Text>;
-        }
-        const color = value > 0 ? '#22c55e' : value < 0 ? '#f87171' : '#aab4c6';
-        return <Text style={{ color }}>{value > 0 ? '+' : ''}{value.toFixed(2)}%</Text>;
-      }}
-    />
+    <View>
+      <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '700' }}>{symbol}</Text>
+      <Text numberOfLines={1} style={{ color: '#aab4c6' }}>{row.index}</Text>
+    </View>
+  );
+}
+
+export default function ETFScreen() {
+  return (
+    <View style={{ flex: 1 }}>
+      <ETFTableNative
+        data={rows}
+        columns={columns}
+        keyExtractor={keyExtractor}
+        searchKeys={searchKeys}
+        searchPlaceholder="Search symbol, index or category"
+        initialSortColumn="change"
+        initialSortDirection="desc"
+        onRowPress={onRowPress}
+        renderFixedCell={renderSymbol}
+        theme="dark"
+        showHeader={false}
+        showFooter={false}
+        cellHeight={56}
+        alternateRowColor="#20293a"
+      />
+    </View>
   );
 }
 ```
 
-Rows can unmount when they leave the render window. Keep persistent state for custom cells in your row data or parent component. Set the row height with `cellHeight` so the list can calculate scroll positions accurately. Set a column's `width` to reserve space for longer values or custom content.
+## Upgrade from v1
 
-## Props
+- Give the table a parent with a bounded height. A `flex: 1` screen works when its parent provides a height.
+- Set row height with `cellHeight` so the list can calculate scroll positions. Store persistent cell state in the parent or row data because rows can unmount outside the render window.
+- Use `keyExtractor` with a unique ID or symbol when sorting or searching. Keep `columns` and `searchKeys` stable while their contents stay the same.
+- Set `width` on columns with long or custom content. The header and body use the same widths. For columns with no `width`, `autoSizeColumns` applies `minColumnWidth`.
+
+## Add trend sparklines
+
+Add a column such as `{ key: 'history', label: 'Trend', width: 80, sortable: false }` and include a `history` array in each row. Pass a `renderCell` function that draws a sparkline from that array using your chart component. The function runs for every non-pinned cell, so handle the other columns in the same function. Use `renderFixedCell` to customize the pinned column.
+
+## API reference
+
+The package exports `ETFTableNative` as both a default and a named export. TypeScript projects can also import `ETFTableNativeProps` and `Column`. Color defaults in the tables below are for the light theme.
 
 ### Data Props
 
@@ -126,26 +95,27 @@ Rows can unmount when they leave the render window. Keep persistent state for cu
 | `data` | `array` | `[]` | Array of row data objects |
 | `columns` | `array` | `[]` | Array of column configuration objects |
 | `keyExtractor` | `(row, index) => string` | `FlatList` default | Stable key for each row. Use a unique ID or symbol when rows can be sorted or filtered. |
-| `searchKeys` | `string[]` | `[]` | Row fields used by the case-insensitive search input |
+| `searchKeys` | `readonly string[]` | `[]` | Row fields used by the case-insensitive search input |
 | `searchPlaceholder` | `string` | `'Search ETFs'` | Search input placeholder and accessibility label |
 | `onRowPress` | `(row) => void` | `undefined` | Called with the row data on tap |
 
 ### Column Configuration
 
-Each column object should have:
-- `key` (string, required): The key to access data from row objects
-- `label` (string, required): The header label for the column
-- `width` (number, optional): Minimum width for the column
-- `isReturn` (boolean, optional): If true, values will be formatted as percentages with color coding
-- `sortable` (boolean, optional): If false, column won't be sortable (default: true)
-- `align` (string, optional) accepts `left`, `center`, or `right` for the header and cells
+| Field | Type | Description |
+| --- | --- | --- |
+| `key` | `string` | Required field name in each row object |
+| `label` | `string` | Required column heading |
+| `width` | `number` | Optional column width in density-independent pixels |
+| `align` | `left`, `center`, or `right` | Header and cell alignment. Defaults to center. |
+| `isReturn` | `boolean` | Format a numeric change as a signed percentage and color it by direction |
+| `sortable` | `boolean` | Set to `false` to disable sorting for this column |
 
 ### Header Props
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `headerTitle` | `string` | `'ETF Performance'` | Main header title |
-| `headerSubtitle` | `string \| null` | `null` | Header subtitle (null = auto-generated from data length) |
+| `headerSubtitle` | `string \| null` | `null` | Header subtitle. By default it shows the number of matching ETFs. |
 | `showHeader` | `boolean` | `true` | Show/hide the header section |
 | `headerHeight` | `number \| null` | `null` | Custom header height (null = auto) |
 | `headerBackgroundColor` | `string` | `'#2563eb'` | Header background color |
@@ -242,14 +212,14 @@ Each column object should have:
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `containerStyle` | `ViewStyle` | `{}` | Custom container styles |
-| `headerStyle` | `ViewStyle` | `{}` | Custom header styles |
-| `tableHeaderStyle` | `ViewStyle` | `{}` | Custom table header styles |
-| `tableBodyStyle` | `ViewStyle` | `{}` | Custom table body styles |
-| `footerStyle` | `ViewStyle` | `{}` | Custom footer styles |
-| `cellStyle` | `ViewStyle` | `{}` | Custom cell styles |
-| `headerCellStyle` | `ViewStyle` | `{}` | Custom header cell styles |
-| `fixedColumnStyle` | `ViewStyle` | `{}` | Custom fixed column styles |
+| `containerStyle` | `StyleProp<ViewStyle>` | `undefined` | Custom container styles |
+| `headerStyle` | `StyleProp<ViewStyle>` | `undefined` | Custom header styles |
+| `tableHeaderStyle` | `StyleProp<ViewStyle>` | `undefined` | Custom table header styles |
+| `tableBodyStyle` | `StyleProp<ViewStyle>` | `undefined` | Custom table body styles |
+| `footerStyle` | `StyleProp<ViewStyle>` | `undefined` | Custom footer styles |
+| `cellStyle` | `StyleProp<ViewStyle>` | `undefined` | Custom cell styles |
+| `headerCellStyle` | `StyleProp<ViewStyle>` | `undefined` | Custom header cell styles |
+| `fixedColumnStyle` | `StyleProp<ViewStyle>` | `undefined` | Custom fixed column styles |
 
 ### Formatting Functions
 
@@ -263,7 +233,7 @@ Each column object should have:
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
 | `renderCell` | `(value, column, rowData) => ReactNode` | `null` | Custom cell renderer |
-| `renderHeaderCell` | `(column, isSorted, sortDirection) => ReactNode` | `null` | Custom header cell renderer (receives sort state) |
+| `renderHeaderCell` | `(column, isSorted, sortDirection) => ReactNode` | `null` | Replaces the default header content and its built-in tap handler |
 | `renderFixedCell` | `(value, column, rowData) => ReactNode` | `null` | Custom fixed column cell renderer |
 
 ### Sorting Props
@@ -273,8 +243,8 @@ Each column object should have:
 | `enableSorting` | `boolean` | `true` | Enable/disable sorting functionality |
 | `initialSortColumn` | `string \| null` | `null` | Column key to sort by initially |
 | `initialSortDirection` | `'asc' \| 'desc'` | `'asc'` | Initial sort direction |
-| `onSort` | `(columnKey, direction) => void` | `null` | Callback fired when column is sorted |
-| `customSortFunction` | `(a, b, columnKey, direction, column) => number` | `null` | Custom sort function (returns -1, 0, or 1) |
+| `onSort` | `(columnKey, direction) => void` | `null` | Called when a user taps a sortable header |
+| `customSortFunction` | `(a, b, columnKey, direction, column) => number` | `null` | Comparator that handles the selected direction and returns a negative number, zero, or a positive number |
 
 ### Sort Icon Props
 
@@ -288,222 +258,6 @@ Each column object should have:
 | `sortIconPosition` | `'left' \| 'right'` | `'right'` | Position of sort icon relative to label |
 | `showSortIcon` | `boolean` | `true` | Show/hide sort icons |
 
-## Examples
-
-### Dark Theme
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  theme="dark"
-/>
-```
-
-### Custom Colors
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  headerBackgroundColor="#8b5cf6"
-  cellBackgroundColor="#faf5ff"
-  positiveReturnColor="#10b981"
-  negativeReturnColor="#ef4444"
-/>
-```
-
-### Custom Cell Sizes
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  cellHeight={60}
-  cellMinWidth={100}
-  cellPadding={16}
-  tableHeaderHeight={60}
-/>
-```
-
-### Custom Cell Rendering
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  renderCell={(value, column, rowData) => {
-    if (column.key === 'volume') {
-      return (
-        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-          <Icon name="chart" size={16} />
-          <Text>{value}</Text>
-        </View>
-      );
-    }
-    return <Text>{value}</Text>;
-  }}
-/>
-```
-
-### Custom Formatting
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  formatReturn={(value) => {
-    return `${value >= 0 ? '↑' : '↓'} ${Math.abs(value).toFixed(2)}%`;
-  }}
-  formatValue={(value) => {
-    if (typeof value === 'number') {
-      return value.toLocaleString();
-    }
-    return value;
-  }}
-/>
-```
-
-### Disable Auto-sizing
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  autoSizeColumns={false}
-/>
-```
-
-### Sorting
-
-#### Basic Sorting (Enabled by Default)
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  // Sorting is enabled by default
-/>
-```
-
-#### Initial Sort
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  initialSortColumn="1d"
-  initialSortDirection="desc"
-/>
-```
-
-#### Disable Sorting for Specific Columns
-
-```jsx
-const columns = [
-  { key: 'name', label: 'ETF', width: 80, sortable: false }, // Not sortable
-  { key: '1d', label: '1D %', width: 80, isReturn: true }, // Sortable (default)
-  { key: 'volume', label: 'Volume', width: 80, sortable: false }, // Not sortable
-];
-```
-
-#### Custom Sort Callback
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  onSort={(columnKey, direction) => {
-    console.log(`Sorted by ${columnKey} in ${direction} order`);
-    // You can handle external sorting here
-  }}
-/>
-```
-
-#### Custom Sort Function
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  customSortFunction={(a, b, columnKey, direction, column) => {
-    // Custom sorting logic
-    if (columnKey === 'volume') {
-      // Parse volume strings like "85M" to numbers
-      const parseVolume = (val) => {
-        if (typeof val === 'string') {
-          const num = parseFloat(val);
-          if (val.includes('M')) return num * 1000000;
-          if (val.includes('K')) return num * 1000;
-          return num;
-        }
-        return val;
-      };
-      const aVal = parseVolume(a[columnKey]);
-      const bVal = parseVolume(b[columnKey]);
-      return direction === 'asc' ? aVal - bVal : bVal - aVal;
-    }
-    // Default sorting for other columns
-    return 0;
-  }}
-/>
-```
-
-#### Custom Sort Icons
-
-```jsx
-import { Icon } from 'react-native-vector-icons/Ionicons';
-
-<ETFTableNative
-  data={data}
-  columns={columns}
-  sortAscIcon={<Icon name="arrow-up" size={12} color="#fff" />}
-  sortDescIcon={<Icon name="arrow-down" size={12} color="#fff" />}
-  sortUnsortedIcon={<Icon name="swap-vertical" size={12} color="#fff" />}
-/>
-```
-
-#### Custom Sort Icons with Function
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  sortAscIcon={({ size, color }) => (
-    <Icon name="arrow-up" size={size} color={color} />
-  )}
-  sortDescIcon={({ size, color }) => (
-    <Icon name="arrow-down" size={size} color={color} />
-  )}
-  sortUnsortedIcon={({ size, color }) => (
-    <Icon name="swap-vertical" size={size} color={color} />
-  )}
-/>
-```
-
-#### Customize Sort Icon Position and Style
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  sortIconPosition="left" // Icons appear on the left side
-  sortIconSize={14}
-  sortIconColor="#10b981" // Custom icon color
-  showSortIcon={true}
-/>
-```
-
-#### Disable Sorting
-
-```jsx
-<ETFTableNative
-  data={data}
-  columns={columns}
-  enableSorting={false}
-/>
-```
-
 ## License
 
 MIT
@@ -511,4 +265,3 @@ MIT
 ## Contributing
 
 Contributions are welcome! Please feel free to submit a Pull Request.
-
