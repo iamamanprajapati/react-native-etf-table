@@ -1,13 +1,15 @@
 # react-native-etf-table
 
-A highly customizable, performant ETF table component for React Native with horizontal and vertical scrolling support.
+A virtualized ETF table for React Native with horizontal and vertical scrolling.
 
 ## Features
 
 - ✅ Horizontal and vertical scrolling
-- ✅ Fixed first column with scrollable data columns
+- ✅ Pinned first column and native-driven horizontal scrolling shared by the header and rows
+- ✅ Windowed rendering for long ETF lists
+- ✅ Optional search across row fields and a row press callback
 - ✅ Fully customizable styling (colors, sizes, themes)
-- ✅ Auto-sizing columns based on content
+- ✅ Shared column widths for the header and rows
 - ✅ Light and dark theme support
 - ✅ Custom cell rendering
 - ✅ Column sorting with customizable icons
@@ -57,6 +59,64 @@ const App = () => {
 export default App;
 ```
 
+## ETF Screener layout
+
+Give the table a parent with a bounded height, such as a screen with `flex: 1`. Pass a stable key for each ETF and keep the column configuration and search keys outside the screen component. Pass a `renderTrend` function that renders a sparkline from your app's chart component.
+
+```jsx
+import { Text, View } from 'react-native';
+import { ETFTableNative } from 'react-native-etf-table';
+
+const columns = [
+  { key: 'symbol', label: 'ETF', width: 110, align: 'left' },
+  { key: 'spark1m', label: 'Trend', width: 58, sortable: false },
+  { key: 'currentPrice', label: 'Price', width: 68, align: 'right' },
+  { key: 'changePercent', label: 'Change', width: 78, align: 'right', isReturn: true },
+];
+const searchKeys = ['symbol', 'underlyingAsset', 'category'];
+const getKey = (row) => row.symbol;
+
+export function ScreenerList({ rows, openETF, renderTrend }) {
+  return (
+    <ETFTableNative
+      data={rows}
+      columns={columns}
+      keyExtractor={getKey}
+      searchKeys={searchKeys}
+      searchPlaceholder="Search symbol, index or category"
+      onRowPress={openETF}
+      theme="dark"
+      showHeader={false}
+      showFooter={false}
+      cellHeight={56}
+      cellMinWidth={58}
+      cellPadding={6}
+      alternateRowColor="#20293a"
+      autoSizeColumns={false}
+      initialSortColumn="changePercent"
+      initialSortDirection="desc"
+      renderFixedCell={(symbol, _, row) => (
+        <View>
+          <Text numberOfLines={1} style={{ color: '#fff', fontWeight: '700' }}>{symbol}</Text>
+          <Text numberOfLines={1} style={{ color: '#aab4c6' }}>{row.underlyingAsset}</Text>
+        </View>
+      )}
+      renderCell={(value, column) => {
+        if (column.key === 'spark1m') return renderTrend(value);
+        if (value == null) return <Text style={{ color: '#aab4c6' }}>—</Text>;
+        if (column.key === 'currentPrice') {
+          return <Text style={{ color: '#fff' }}>₹{value.toFixed(2)}</Text>;
+        }
+        const color = value > 0 ? '#22c55e' : value < 0 ? '#f87171' : '#aab4c6';
+        return <Text style={{ color }}>{value > 0 ? '+' : ''}{value.toFixed(2)}%</Text>;
+      }}
+    />
+  );
+}
+```
+
+Rows can unmount when they leave the render window. Keep persistent state for custom cells in your row data or parent component. Set the row height with `cellHeight` so the list can calculate scroll positions accurately. Set a column's `width` to reserve space for longer values or custom content.
+
 ## Props
 
 ### Data Props
@@ -65,6 +125,10 @@ export default App;
 |------|------|---------|-------------|
 | `data` | `array` | `[]` | Array of row data objects |
 | `columns` | `array` | `[]` | Array of column configuration objects |
+| `keyExtractor` | `(row, index) => string` | `FlatList` default | Stable key for each row. Use a unique ID or symbol when rows can be sorted or filtered. |
+| `searchKeys` | `string[]` | `[]` | Row fields used by the case-insensitive search input |
+| `searchPlaceholder` | `string` | `'Search ETFs'` | Search input placeholder and accessibility label |
+| `onRowPress` | `(row) => void` | `undefined` | Called with the row data on tap |
 
 ### Column Configuration
 
@@ -74,6 +138,7 @@ Each column object should have:
 - `width` (number, optional): Minimum width for the column
 - `isReturn` (boolean, optional): If true, values will be formatted as percentages with color coding
 - `sortable` (boolean, optional): If false, column won't be sortable (default: true)
+- `align` (string, optional) accepts `left`, `center`, or `right` for the header and cells
 
 ### Header Props
 
@@ -112,12 +177,13 @@ Each column object should have:
 | `cellTextColor` | `string` | `'#374151'` | Cell text color |
 | `cellTextSize` | `number` | `14` | Cell text font size |
 | `cellBorderColor` | `string` | `'#e5e7eb'` | Cell border color |
+| `alternateRowColor` | `string` | `undefined` | Background for every second row |
 
 ### Fixed Column Props
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `fixedColumnBackgroundColor` | `string` | `'#1f2937'` | Fixed column background color |
+| `fixedColumnBackgroundColor` | `string` | `cellBackgroundColor` | Fixed column background color |
 | `fixedColumnTextColor` | `string` | `'#111827'` | Fixed column text color |
 | `fixedColumnTextSize` | `number` | `14` | Fixed column font size |
 | `fixedColumnFontWeight` | `string` | `'600'` | Fixed column font weight |
@@ -135,7 +201,7 @@ Each column object should have:
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `theme` | `'light' \| 'dark'` | `'light'` | Theme preset (overrides individual colors) |
+| `theme` | `'light' \| 'dark'` | `'light'` | Theme defaults for colors. Explicit color props take precedence. |
 | `backgroundColor` | `string` | `'#f9fafb'` | Main container background color |
 
 ### Footer Props
@@ -160,8 +226,8 @@ Each column object should have:
 
 | Prop | Type | Default | Description |
 |------|------|---------|-------------|
-| `autoSizeColumns` | `boolean` | `true` | Enable automatic column width adjustment |
-| `minColumnWidth` | `number` | `80` | Minimum column width when auto-sizing |
+| `autoSizeColumns` | `boolean` | `true` | Apply `minColumnWidth` to columns with an omitted `width` |
+| `minColumnWidth` | `number` | `80` | Minimum width for columns with an omitted `width` when auto-sizing is enabled |
 
 ### Scroll Props
 

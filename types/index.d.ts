@@ -1,5 +1,5 @@
-import { Component } from 'react';
-import { ViewStyle, TextStyle } from 'react-native';
+import type { FunctionComponent, ReactNode } from 'react';
+import type { StyleProp, ViewStyle } from 'react-native';
 
 export interface Column {
   key: string;
@@ -7,6 +7,7 @@ export interface Column {
   width?: number;
   isReturn?: boolean;
   sortable?: boolean; // If false, column won't be sortable
+  align?: 'left' | 'center' | 'right';
   [key: string]: any;
 }
 
@@ -14,6 +15,10 @@ export interface ETFTableNativeProps {
   // Data props
   data?: any[];
   columns?: Column[];
+  keyExtractor?: (row: any, index: number) => string;
+  searchKeys?: readonly string[];
+  searchPlaceholder?: string;
+  onRowPress?: (row: any) => void;
   
   // Header props
   headerTitle?: string;
@@ -43,6 +48,7 @@ export interface ETFTableNativeProps {
   cellTextColor?: string;
   cellTextSize?: number;
   cellBorderColor?: string;
+  alternateRowColor?: string;
   
   // Fixed column props
   fixedColumnBackgroundColor?: string;
@@ -83,23 +89,23 @@ export interface ETFTableNativeProps {
   bounces?: boolean;
   
   // Custom styles
-  containerStyle?: ViewStyle;
-  headerStyle?: ViewStyle;
-  tableHeaderStyle?: ViewStyle;
-  tableBodyStyle?: ViewStyle;
-  footerStyle?: ViewStyle;
-  cellStyle?: ViewStyle;
-  headerCellStyle?: ViewStyle;
-  fixedColumnStyle?: ViewStyle;
+  containerStyle?: StyleProp<ViewStyle>;
+  headerStyle?: StyleProp<ViewStyle>;
+  tableHeaderStyle?: StyleProp<ViewStyle>;
+  tableBodyStyle?: StyleProp<ViewStyle>;
+  footerStyle?: StyleProp<ViewStyle>;
+  cellStyle?: StyleProp<ViewStyle>;
+  headerCellStyle?: StyleProp<ViewStyle>;
+  fixedColumnStyle?: StyleProp<ViewStyle>;
   
   // Formatting functions
   formatValue?: (value: any) => string;
   formatReturn?: (value: number) => string;
   
   // Custom render functions
-  renderCell?: (value: any, column: Column, rowData: any) => React.ReactNode;
-  renderHeaderCell?: (column: Column, isSorted: boolean, sortDirection: 'asc' | 'desc' | null) => React.ReactNode;
-  renderFixedCell?: (value: any, column: Column, rowData: any) => React.ReactNode;
+  renderCell?: (value: any, column: Column, rowData: any) => ReactNode;
+  renderHeaderCell?: (column: Column, isSorted: boolean, sortDirection: 'asc' | 'desc' | null) => ReactNode;
+  renderFixedCell?: (value: any, column: Column, rowData: any) => ReactNode;
   
   // Sorting props
   enableSorting?: boolean;
@@ -109,16 +115,17 @@ export interface ETFTableNativeProps {
   customSortFunction?: (a: any, b: any, columnKey: string, direction: 'asc' | 'desc', column: Column) => number;
   
   // Sort icon props
-  sortAscIcon?: React.ReactNode | ((props: { size: number; color: string }) => React.ReactNode);
-  sortDescIcon?: React.ReactNode | ((props: { size: number; color: string }) => React.ReactNode);
-  sortUnsortedIcon?: React.ReactNode | ((props: { size: number; color: string }) => React.ReactNode);
+  sortAscIcon?: ReactNode | ((props: { size: number; color: string }) => ReactNode);
+  sortDescIcon?: ReactNode | ((props: { size: number; color: string }) => ReactNode);
+  sortUnsortedIcon?: ReactNode | ((props: { size: number; color: string }) => ReactNode);
   sortIconSize?: number;
   sortIconColor?: string | null;
   sortIconPosition?: 'left' | 'right';
   showSortIcon?: boolean;
 }
 
-declare class ETFTableNative extends Component<ETFTableNativeProps> {}
+declare const ETFTableNative: FunctionComponent<ETFTableNativeProps>;
 
 export default ETFTableNative;
+export { ETFTableNative };
 

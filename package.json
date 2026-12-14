@@ -1,11 +1,14 @@
 {
   "name": "react-native-etf-table",
-  "version": "1.0.0",
-  "description": "A highly customizable, performant ETF table component for React Native with horizontal and vertical scrolling",
+  "version": "2.0.0",
+  "description": "A virtualized ETF table for React Native with a pinned first column, search, and sortable metrics",
   "main": "index.js",
-  "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
-  },
+  "types": "types/index.d.ts",
+  "files": [
+    "index.js",
+    "src",
+    "types"
+  ],
   "keywords": [
     "react-native",
     "table",

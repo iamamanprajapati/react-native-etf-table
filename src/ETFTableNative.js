@@ -1,20 +1,101 @@
-import React, { useState, useRef, useMemo } from 'react';
+import React, { memo, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  View,
-  Text,
-  ScrollView,
-  StyleSheet,
-  Dimensions,
+  Animated,
+  FlatList,
   StatusBar,
+  StyleSheet,
+  Text,
+  TextInput,
   TouchableOpacity,
+  View,
 } from 'react-native';
 
+const EMPTY = [];
+const useDeferredQuery = React.useDeferredValue || ((query) => query);
+const alignments = { left: 'flex-start', center: 'center', right: 'flex-end' };
+
+const LIGHT = {
+  background: '#f9fafb',
+  cell: '#ffffff',
+  text: '#374151',
+  fixedText: '#111827',
+  tableHeader: '#1f2937',
+  tableHeaderText: '#ffffff',
+  border: '#e5e7eb',
+  fixedBorder: '#e5e7eb',
+  footer: '#f3f4f6',
+  footerText: '#6b7280',
+};
+
+const DARK = {
+  background: '#111827',
+  cell: '#1f2937',
+  text: '#f3f4f6',
+  fixedText: '#ffffff',
+  tableHeader: '#111827',
+  tableHeaderText: '#ffffff',
+  border: '#374151',
+  fixedBorder: '#4b5563',
+  footer: '#1f2937',
+  footerText: '#9ca3af',
+};
+
+function getDefaultText(value, isReturn, formatValue, formatReturn) {
+  if (value == null) return '-';
+  if (!isReturn) return formatValue ? formatValue(value) : value;
+  if (formatReturn) return formatReturn(value);
+  const number = typeof value === 'string' && value.trim() ? Number(value) : value;
+  if (!Number.isFinite(number)) return '-';
+  return `${number >= 0 ? '+' : ''}${number.toFixed(2)}%`;
+}
+
+const TableRow = memo(function TableRow({
+  item,
+  index,
+  fixedColumn,
+  metricColumns,
+  metricsTransform,
+  appearance,
+  alternateRowColor,
+  renderValue,
+  onRowPress,
+}) {
+  const isAlternate = alternateRowColor != null && index % 2 === 1;
+  const Row = onRowPress ? TouchableOpacity : View;
+  const pressProps = onRowPress ? {
+    accessibilityRole: 'button',
+    activeOpacity: 0.75,
+    onPress: () => onRowPress(item),
+  } : null;
+  const stripe = isAlternate && { backgroundColor: alternateRowColor };
+  const { column, size, alignment } = fixedColumn;
+
+  return (
+    <Row style={[styles.row, appearance.row]} {...pressProps}>
+      <View style={[appearance.cell, appearance.fixedCell, stripe, size, alignment]}>
+        {renderValue(item[column.key], column, item, true)}
+      </View>
+      <Animated.View style={[styles.metrics, metricsTransform]}>
+        {metricColumns.map(({ column, size, alignment }) => (
+          <View
+            key={column.key}
+            style={[appearance.cell, stripe, size, alignment]}
+          >
+            {renderValue(item[column.key], column, item, false)}
+          </View>
+        ))}
+      </Animated.View>
+    </Row>
+  );
+});
+
 const ETFTableNative = ({
-  // Data props
-  data = [],
-  columns = [],
-  
-  // Header props
+  data = EMPTY,
+  columns = EMPTY,
+  keyExtractor,
+  searchKeys = EMPTY,
+  searchPlaceholder = 'Search ETFs',
+  onRowPress,
   headerTitle = 'ETF Performance',
   headerSubtitle = null,
   showHeader = true,
@@ -24,736 +105,383 @@ const ETFTableNative = ({
   headerSubtitleColor = '#bfdbfe',
   headerTitleSize = 20,
   headerSubtitleSize = 14,
-  
-  // Table header props
   showTableHeader = true,
   tableHeaderHeight = 50,
-  tableHeaderBackgroundColor = '#1f2937',
-  tableHeaderTextColor = '#ffffff',
+  tableHeaderBackgroundColor,
+  tableHeaderTextColor,
   tableHeaderTextSize = 11,
   tableHeaderFontWeight = '600',
   tableHeaderBorderColor = '#4b5563',
-  
-  // Cell props
   cellHeight = 50,
   cellMinWidth = 80,
   cellPadding = 12,
-  cellBackgroundColor = '#ffffff',
-  cellTextColor = '#374151',
+  cellBackgroundColor,
+  cellTextColor,
   cellTextSize = 14,
-  cellBorderColor = '#e5e7eb',
-  
-  // Fixed column props
-  fixedColumnBackgroundColor = '#1f2937',
-  fixedColumnTextColor = '#111827',
+  cellBorderColor,
+  alternateRowColor,
+  fixedColumnBackgroundColor,
+  fixedColumnTextColor,
   fixedColumnTextSize = 14,
   fixedColumnFontWeight = '600',
-  fixedColumnBorderColor = '#e5e7eb',
-  
-  // Return value colors
+  fixedColumnBorderColor,
   positiveReturnColor = '#16a34a',
   negativeReturnColor = '#dc2626',
   neutralReturnColor = '#4b5563',
-  
-  // Theme props
-  theme = 'light', // 'light' or 'dark'
-  backgroundColor = '#f9fafb',
-  
-  // Footer props
+  theme = 'light',
+  backgroundColor,
   showFooter = true,
   footerText = '↕️ Scroll vertically • ↔️ Scroll horizontally',
-  footerBackgroundColor = '#f3f4f6',
-  footerTextColor = '#6b7280',
+  footerBackgroundColor,
+  footerTextColor,
   footerTextSize = 11,
   footerBorderColor = '#e5e7eb',
-  
-  // Status bar props
   statusBarStyle = 'light-content',
   statusBarHeight = null,
-  
-  // Auto-sizing props
   autoSizeColumns = true,
   minColumnWidth = 80,
-  
-  // Scroll props
   showsHorizontalScrollIndicator = false,
   showsVerticalScrollIndicator = true,
   scrollEventThrottle = 16,
   bounces = false,
-  
-  // Custom styles
-  containerStyle = {},
-  headerStyle = {},
-  tableHeaderStyle = {},
-  tableBodyStyle = {},
-  footerStyle = {},
-  cellStyle = {},
-  headerCellStyle = {},
-  fixedColumnStyle = {},
-  
-  // Formatting functions
-  formatValue = null,
-  formatReturn = null,
-  
-  // Custom render functions
-  renderCell = null,
-  renderHeaderCell = null,
-  renderFixedCell = null,
-  
-  // Sorting props
+  containerStyle,
+  headerStyle,
+  tableHeaderStyle,
+  tableBodyStyle,
+  footerStyle,
+  cellStyle,
+  headerCellStyle,
+  fixedColumnStyle,
+  formatValue,
+  formatReturn,
+  renderCell,
+  renderHeaderCell,
+  renderFixedCell,
   enableSorting = true,
   initialSortColumn = null,
-  initialSortDirection = 'asc', // 'asc' | 'desc'
-  onSort = null,
-  customSortFunction = null,
-  
-  // Sort icon props
-  sortAscIcon = null, // React component or element
-  sortDescIcon = null, // React component or element
-  sortUnsortedIcon = null, // React component or element
+  initialSortDirection = 'asc',
+  onSort,
+  customSortFunction,
+  sortAscIcon,
+  sortDescIcon,
+  sortUnsortedIcon,
   sortIconSize = 12,
-  sortIconColor = null, // null = uses tableHeaderTextColor
-  sortIconPosition = 'right', // 'left' | 'right'
+  sortIconColor,
+  sortIconPosition = 'right',
   showSortIcon = true,
 }) => {
-  const bodyHorizontalScrollRef = useRef(null);
-  const headerScrollRef = useRef(null);
-  const isScrollingRef = useRef(false);
-  const [columnWidths, setColumnWidths] = useState({});
-  const cellMeasurements = useRef({});
-  const [sortColumn, setSortColumn] = useState(initialSortColumn);
-  const [sortDirection, setSortDirection] = useState(initialSortDirection);
+  const palette = theme === 'dark' ? DARK : LIGHT;
+  const headerColor = tableHeaderBackgroundColor ?? palette.tableHeader;
+  const headerTextColor = tableHeaderTextColor ?? palette.tableHeaderText;
+  const background = backgroundColor ?? palette.background;
+  const cellBackground = cellBackgroundColor ?? palette.cell;
+  const textColor = cellTextColor ?? palette.text;
+  const fixedTextColor = fixedColumnTextColor ?? palette.fixedText;
+  const borderColor = cellBorderColor ?? palette.border;
+  const [viewport, setViewport] = useState({ width: 0, height: 0 });
+  const [sort, setSort] = useState({ key: initialSortColumn, direction: initialSortDirection });
+  const [query, setQuery] = useState('');
+  const deferredQuery = useDeferredQuery(query).trim().toLowerCase();
+  const listRef = useRef(null);
+  const scrollX = useRef(null);
+  if (scrollX.current === null) scrollX.current = new Animated.Value(0);
+  const offset = scrollX.current;
+  const onHorizontalScroll = useMemo(() => Animated.event(
+    [{ nativeEvent: { contentOffset: { x: offset } } }],
+    { useNativeDriver: true },
+  ), [offset]);
+  const pinnedTransform = useMemo(() => ({ transform: [{ translateX: offset }] }), [offset]);
+  const metricsTransform = useMemo(() => ({ transform: [{ translateX: Animated.multiply(offset, -1) }] }), [offset]);
 
-  // Theme-based color overrides
-  const getThemeColors = () => {
-    if (theme === 'dark') {
+  const { fixedColumn, metricColumns, tableWidth } = useMemo(() => {
+    const headerMin = StyleSheet.flatten(headerCellStyle)?.minWidth;
+    const cellMin = StyleSheet.flatten(cellStyle)?.minWidth;
+    const fixedMin = StyleSheet.flatten(fixedColumnStyle)?.minWidth;
+    const layout = columns.map((column, index) => {
+      const width = Math.max(
+        column.width || cellMinWidth,
+        index === 0 ? cellMinWidth : 0,
+        typeof headerMin === 'number' ? headerMin : 0,
+        typeof cellMin === 'number' ? cellMin : 0,
+        index === 0 && typeof fixedMin === 'number' ? fixedMin : 0,
+        autoSizeColumns && !column.width ? minColumnWidth : 0,
+      );
       return {
-        backgroundColor: backgroundColor || '#111827',
-        cellBackgroundColor: cellBackgroundColor || '#1f2937',
-        cellTextColor: cellTextColor || '#f3f4f6',
-        fixedColumnBackgroundColor: fixedColumnBackgroundColor || '#374151',
-        fixedColumnTextColor: fixedColumnTextColor || '#ffffff',
-        tableHeaderBackgroundColor: tableHeaderBackgroundColor || '#111827',
-        tableHeaderTextColor: tableHeaderTextColor || '#ffffff',
-        cellBorderColor: cellBorderColor || '#374151',
-        fixedColumnBorderColor: fixedColumnBorderColor || '#4b5563',
-        footerBackgroundColor: footerBackgroundColor || '#1f2937',
-        footerTextColor: footerTextColor || '#9ca3af',
+        column,
+        size: { width, minWidth: width, maxWidth: width, flexShrink: 0 },
+        alignment: column.align ? { alignItems: alignments[column.align] } : null,
       };
-    }
+    });
     return {
-      backgroundColor: backgroundColor || '#f9fafb',
-      cellBackgroundColor: cellBackgroundColor || '#ffffff',
-      cellTextColor: cellTextColor || '#374151',
-      fixedColumnBackgroundColor: fixedColumnBackgroundColor || '#1f2937',
-      fixedColumnTextColor: fixedColumnTextColor || '#111827',
-      tableHeaderBackgroundColor: tableHeaderBackgroundColor || '#1f2937',
-      tableHeaderTextColor: tableHeaderTextColor || '#ffffff',
-      cellBorderColor: cellBorderColor || '#e5e7eb',
-      fixedColumnBorderColor: fixedColumnBorderColor || '#e5e7eb',
-      footerBackgroundColor: footerBackgroundColor || '#f3f4f6',
-      footerTextColor: footerTextColor || '#6b7280',
+      fixedColumn: layout[0],
+      metricColumns: layout.slice(1),
+      tableWidth: layout.reduce((width, entry) => width + entry.size.width, 0),
     };
-  };
+  }, [columns, autoSizeColumns, minColumnWidth, cellMinWidth, headerCellStyle, cellStyle, fixedColumnStyle]);
+  const scrollContentWidth = Math.max(viewport.width, tableWidth);
 
-  const themeColors = getThemeColors();
+  const searchIndex = useMemo(() => {
+    if (!searchKeys.length) return null;
+    return data.map((item) => searchKeys.map((key) => item[key] ?? '').join(' ').toLowerCase());
+  }, [data, searchKeys]);
 
-  const defaultFormatValue = (value, isReturn) => {
-    if (value === null || value === undefined) return '-';
-    if (isReturn) {
-      if (formatReturn) {
-        return formatReturn(value);
-      }
-      const sign = value >= 0 ? '+' : '';
-      return `${sign}${value.toFixed(2)}%`;
-    }
-    if (formatValue) {
-      return formatValue(value);
-    }
-    return value;
-  };
+  const rows = useMemo(() => {
+    const filtered = searchIndex && deferredQuery
+      ? data.filter((_, index) => searchIndex[index].includes(deferredQuery))
+      : data;
+    const column = enableSorting && columns.find((entry) => entry.key === sort.key);
+    if (!column || column.sortable === false) return filtered;
 
-  const getReturnColor = (value) => {
-    if (value > 0) return positiveReturnColor;
-    if (value < 0) return negativeReturnColor;
-    return neutralReturnColor;
-  };
-
-  const handleCellLayout = (columnKey, width) => {
-    if (!autoSizeColumns) return;
-    
-    if (!cellMeasurements.current[columnKey]) {
-      cellMeasurements.current[columnKey] = [];
-    }
-    cellMeasurements.current[columnKey].push(width);
-    
-    const maxWidth = Math.max(...cellMeasurements.current[columnKey]);
-    
-    setColumnWidths(prev => {
-      const currentWidth = prev[columnKey];
-      const column = columns.find(col => col.key === columnKey);
-      const minWidth = column ? (column.width || minColumnWidth) : minColumnWidth;
-      
-      if (maxWidth > minWidth && (!currentWidth || currentWidth < maxWidth)) {
-        return { ...prev, [columnKey]: maxWidth };
-      }
-      return prev;
-    });
-  };
-
-  const handleBodyScroll = (event) => {
-    if (isScrollingRef.current) return;
-    
-    const offsetX = event.nativeEvent.contentOffset.x;
-    isScrollingRef.current = true;
-    
-    if (headerScrollRef.current) {
-      headerScrollRef.current.scrollTo({ x: offsetX, animated: false });
-    }
-    
-    requestAnimationFrame(() => {
-      isScrollingRef.current = false;
-    });
-  };
-
-  const handleHeaderScroll = (event) => {
-    if (isScrollingRef.current) return;
-    
-    const offsetX = event.nativeEvent.contentOffset.x;
-    isScrollingRef.current = true;
-    
-    if (bodyHorizontalScrollRef.current) {
-      bodyHorizontalScrollRef.current.scrollTo({ x: offsetX, animated: false });
-    }
-    
-    requestAnimationFrame(() => {
-      isScrollingRef.current = false;
-    });
-  };
-
-  const getColumnWidth = (column) => {
-    if (columnWidths[column.key]) {
-      return columnWidths[column.key];
-    }
-    return column.width || cellMinWidth;
-  };
-
-  // Check if column is sortable
-  const isColumnSortable = (column) => {
-    if (!enableSorting) return false;
-    // Column is sortable if sortable is not explicitly set to false
-    return column.sortable !== false;
-  };
-
-  // Handle sort
-  const handleSort = (columnKey) => {
-    if (!isColumnSortable(columns.find(col => col.key === columnKey))) {
-      return;
-    }
-
-    let newDirection = 'asc';
-    if (sortColumn === columnKey) {
-      // Toggle direction if same column
-      newDirection = sortDirection === 'asc' ? 'desc' : 'asc';
-    }
-
-    setSortColumn(columnKey);
-    setSortDirection(newDirection);
-
-    // Call onSort callback if provided
-    if (onSort) {
-      onSort(columnKey, newDirection);
-    }
-  };
-
-  // Sort data
-  const sortedData = useMemo(() => {
-    if (!sortColumn || !enableSorting) {
-      return data;
-    }
-
-    const column = columns.find(col => col.key === sortColumn);
-    if (!column) return data;
-
-    // Use custom sort function if provided
+    const { key, direction } = sort;
     if (customSortFunction) {
-      return [...data].sort((a, b) => {
-        return customSortFunction(a, b, sortColumn, sortDirection, column);
-      });
+      return [...filtered].sort((a, b) => customSortFunction(a, b, key, direction, column));
     }
-
-    // Default sorting logic
-    return [...data].sort((a, b) => {
-      let aVal = a[sortColumn];
-      let bVal = b[sortColumn];
-
-      // Handle null/undefined
-      if (aVal === null || aVal === undefined) aVal = '';
-      if (bVal === null || bVal === undefined) bVal = '';
-
-      // Handle numbers
-      if (typeof aVal === 'number' && typeof bVal === 'number') {
-        return sortDirection === 'asc' ? aVal - bVal : bVal - aVal;
-      }
-
-      // Handle strings
-      const aStr = String(aVal).toLowerCase();
-      const bStr = String(bVal).toLowerCase();
-      
-      if (sortDirection === 'asc') {
-        return aStr < bStr ? -1 : aStr > bStr ? 1 : 0;
-      } else {
-        return aStr > bStr ? -1 : aStr < bStr ? 1 : 0;
-      }
+    const multiplier = direction === 'asc' ? 1 : -1;
+    return [...filtered].sort((a, b) => {
+      const aValue = a[key] ?? '';
+      const bValue = b[key] ?? '';
+      if (typeof aValue === 'number' && typeof bValue === 'number') return (aValue - bValue) * multiplier;
+      const left = String(aValue).toLowerCase();
+      const right = String(bValue).toLowerCase();
+      return (left < right ? -1 : left > right ? 1 : 0) * multiplier;
     });
-  }, [data, sortColumn, sortDirection, enableSorting, customSortFunction, columns]);
+  }, [data, searchIndex, deferredQuery, enableSorting, columns, sort, customSortFunction]);
 
-  // Get sort icon for column
-  const getSortIcon = (columnKey) => {
-    if (!showSortIcon || !isColumnSortable(columns.find(col => col.key === columnKey))) {
-      return null;
+  useEffect(() => {
+    listRef.current?.scrollToOffset({ offset: 0, animated: false });
+  }, [deferredQuery, sort]);
+
+  const appearance = useMemo(() => ({
+    row: { height: cellHeight, backgroundColor: cellBackground },
+    cell: [
+      styles.cell,
+      { padding: cellPadding, borderColor, backgroundColor: cellBackground },
+      cellStyle,
+      { height: cellHeight },
+    ],
+    fixedCell: [
+      { backgroundColor: fixedColumnBackgroundColor ?? cellBackground, borderBottomColor: fixedColumnBorderColor ?? palette.fixedBorder },
+      fixedColumnStyle,
+      { height: cellHeight },
+      styles.pinned,
+    ],
+  }), [cellHeight, cellBackground, cellPadding, borderColor, cellStyle, fixedColumnStyle, fixedColumnBackgroundColor, fixedColumnBorderColor, palette]);
+
+  const renderValue = useCallback((value, column, item, fixed) => {
+    const renderer = fixed ? renderFixedCell : renderCell;
+    if (renderer) return renderer(value, column, item);
+
+    let color = fixed ? fixedTextColor : textColor;
+    if (!fixed && column.isReturn) {
+      color = value > 0 ? positiveReturnColor : value < 0 ? negativeReturnColor : neutralReturnColor;
     }
-
-    const isActive = sortColumn === columnKey;
-    const iconColor = sortIconColor || themeColors.tableHeaderTextColor;
-
-    if (isActive && sortDirection === 'asc') {
-      if (sortAscIcon) {
-        return typeof sortAscIcon === 'function' 
-          ? sortAscIcon({ size: sortIconSize, color: iconColor })
-          : sortAscIcon;
-      }
-      // Default ascending icon (up arrow)
-      return (
-        <Text style={{ fontSize: sortIconSize, color: iconColor }}>▲</Text>
-      );
-    }
-
-    if (isActive && sortDirection === 'desc') {
-      if (sortDescIcon) {
-        return typeof sortDescIcon === 'function'
-          ? sortDescIcon({ size: sortIconSize, color: iconColor })
-          : sortDescIcon;
-      }
-      // Default descending icon (down arrow)
-      return (
-        <Text style={{ fontSize: sortIconSize, color: iconColor }}>▼</Text>
-      );
-    }
-
-    // Unsorted icon
-    if (sortUnsortedIcon) {
-      return typeof sortUnsortedIcon === 'function'
-        ? sortUnsortedIcon({ size: sortIconSize, color: iconColor })
-        : sortUnsortedIcon;
-    }
-    // Default unsorted icon (double arrow)
-    return (
-      <Text style={{ fontSize: sortIconSize, color: iconColor, opacity: 0.5 }}>⇅</Text>
-    );
-  };
-
-  const renderCellContent = (value, column, rowData) => {
-    if (renderCell) {
-      return renderCell(value, column, rowData);
-    }
-    
     return (
       <Text
-        style={[
-          styles.cellText,
-          {
-            color: column.isReturn ? getReturnColor(value) : themeColors.cellTextColor,
-            fontSize: cellTextSize,
-          },
-        ]}
         numberOfLines={2}
-        adjustsFontSizeToFit={false}
+        style={{
+          color,
+          fontSize: fixed ? fixedColumnTextSize : cellTextSize,
+          fontWeight: fixed ? fixedColumnFontWeight : undefined,
+        }}
       >
-        {defaultFormatValue(value, column.isReturn)}
+        {getDefaultText(value, !fixed && column.isReturn, formatValue, formatReturn)}
       </Text>
     );
-  };
+  }, [renderFixedCell, renderCell, fixedTextColor, textColor, positiveReturnColor, negativeReturnColor,
+    neutralReturnColor, fixedColumnTextSize, cellTextSize, fixedColumnFontWeight, formatValue, formatReturn]);
 
-  const renderHeaderCellContent = (column) => {
+  const renderItem = useCallback(({ item, index }) => (
+    <TableRow
+      item={item}
+      index={index}
+      fixedColumn={fixedColumn}
+      metricColumns={metricColumns}
+      metricsTransform={metricsTransform}
+      appearance={appearance}
+      alternateRowColor={alternateRowColor}
+      renderValue={renderValue}
+      onRowPress={onRowPress}
+    />
+  ), [fixedColumn, metricColumns, metricsTransform, appearance, alternateRowColor, renderValue, onRowPress]);
+
+  const getItemLayout = useCallback((_, index) => (
+    { length: cellHeight, offset: cellHeight * index, index }
+  ), [cellHeight]);
+
+  const handleViewportLayout = useCallback(({ nativeEvent }) => {
+    const { width, height } = nativeEvent.layout;
+    setViewport((current) => current.width === width && current.height === height ? current : { width, height });
+  }, []);
+
+  const renderHeading = ({ column, size, alignment }, fixed = false) => {
+    const active = enableSorting && sort.key === column.key && column.sortable !== false;
+    const sortable = enableSorting && column.sortable !== false;
+    const style = [
+      styles.cell,
+      { backgroundColor: headerColor, borderColor: tableHeaderBorderColor, padding: cellPadding, height: tableHeaderHeight },
+      headerCellStyle,
+      size,
+      alignment,
+      fixed && styles.pinned,
+    ];
     if (renderHeaderCell) {
-      return renderHeaderCell(column, sortColumn === column.key, sortDirection);
+      return <View key={column.key} style={style}>{renderHeaderCell(column, active, sort.direction)}</View>;
     }
-    
-    const isSortable = isColumnSortable(column);
-    const sortIcon = getSortIcon(column.key);
-    
+
+    let icon = null;
+    if (sortable && showSortIcon) {
+      const color = sortIconColor ?? headerTextColor;
+      const customIcon = !active ? sortUnsortedIcon : sort.direction === 'asc' ? sortAscIcon : sortDescIcon;
+      const symbol = !active ? '⇅' : sort.direction === 'asc' ? '▲' : '▼';
+      icon = typeof customIcon === 'function'
+        ? customIcon({ size: sortIconSize, color })
+        : customIcon ?? <Text style={{ color, fontSize: sortIconSize, opacity: active ? 1 : 0.5 }}>{symbol}</Text>;
+    }
     const content = (
-      <View style={styles.headerCellContent}>
-        {sortIconPosition === 'left' && sortIcon && (
-          <View style={styles.sortIconContainer}>
-            {sortIcon}
-          </View>
-        )}
+      <View style={styles.heading}>
+        {sortIconPosition === 'left' && icon != null && <View style={styles.icon}>{icon}</View>}
         <Text
-          style={[
-            styles.headerText,
-            {
-              color: themeColors.tableHeaderTextColor,
-              fontSize: tableHeaderTextSize,
-              fontWeight: tableHeaderFontWeight,
-            },
-          ]}
+          adjustsFontSizeToFit
           numberOfLines={1}
-          adjustsFontSizeToFit={true}
+          style={{ color: headerTextColor, fontSize: tableHeaderTextSize, fontWeight: tableHeaderFontWeight, flexShrink: 1 }}
         >
           {column.label}
         </Text>
-        {sortIconPosition === 'right' && sortIcon && (
-          <View style={styles.sortIconContainer}>
-            {sortIcon}
-          </View>
-        )}
+        {sortIconPosition === 'right' && icon != null && <View style={styles.icon}>{icon}</View>}
       </View>
     );
 
-    if (isSortable) {
-      return (
-        <TouchableOpacity
-          onPress={() => handleSort(column.key)}
-          activeOpacity={0.7}
-          style={styles.sortableHeader}
-        >
-          {content}
-        </TouchableOpacity>
-      );
-    }
-
-    return content;
-  };
-
-  const renderFixedCellContent = (value, column, rowData) => {
-    if (renderFixedCell) {
-      return renderFixedCell(value, column, rowData);
-    }
-    
+    if (!sortable) return <View key={column.key} style={style}>{content}</View>;
+    const handleSort = () => {
+      const direction = active && sort.direction === 'asc' ? 'desc' : 'asc';
+      setSort({ key: column.key, direction });
+      onSort?.(column.key, direction);
+    };
     return (
-      <Text
-        style={[
-          styles.nameText,
-          {
-            color: themeColors.fixedColumnTextColor,
-            fontSize: fixedColumnTextSize,
-            fontWeight: fixedColumnFontWeight,
-          },
-        ]}
-        numberOfLines={2}
+      <TouchableOpacity
+        key={column.key}
+        style={style}
+        accessibilityRole="button"
+        accessibilityLabel={column.label}
+        accessibilityState={{ selected: active }}
+        accessibilityHint={active ? `Sorted ${sort.direction === 'asc' ? 'ascending' : 'descending'}` : undefined}
+        onPress={handleSort}
+        activeOpacity={0.7}
       >
-        {defaultFormatValue(value, false)}
-      </Text>
+        {content}
+      </TouchableOpacity>
     );
   };
 
-  const styles = StyleSheet.create({
-    container: {
-      flex: 1,
-      backgroundColor: themeColors.backgroundColor,
-      ...containerStyle,
-    },
-    header: {
-      backgroundColor: headerBackgroundColor,
-      padding: 16,
-      paddingTop: statusBarHeight || StatusBar.currentHeight || 40,
-      ...headerStyle,
-    },
-    headerTitle: {
-      fontSize: headerTitleSize,
-      fontWeight: 'bold',
-      color: headerTitleColor,
-    },
-    headerSubtitle: {
-      fontSize: headerSubtitleSize,
-      color: headerSubtitleColor,
-      marginTop: 4,
-    },
-    tableHeader: {
-      flexDirection: 'row',
-      backgroundColor: themeColors.tableHeaderBackgroundColor,
-      shadowColor: '#000',
-      shadowOffset: { width: 0, height: 2 },
-      shadowOpacity: 0.1,
-      shadowRadius: 4,
-      elevation: 3,
-      zIndex: 10,
-      ...tableHeaderStyle,
-    },
-    headerRow: {
-      flexDirection: 'row',
-    },
-    headerCell: {
-      backgroundColor: themeColors.tableHeaderBackgroundColor,
-      padding: cellPadding,
-      borderRightWidth: 1,
-      borderRightColor: tableHeaderBorderColor,
-      justifyContent: 'center',
-      alignItems: 'center',
-      minWidth: cellMinWidth,
-      height: tableHeaderHeight,
-      flexShrink: 0,
-      ...headerCellStyle,
-    },
-    headerText: {
-      color: themeColors.tableHeaderTextColor,
-      fontSize: tableHeaderTextSize,
-      fontWeight: tableHeaderFontWeight,
-    },
-    fixedColumn: {
-      minWidth: cellMinWidth,
-      height: cellHeight,
-      backgroundColor: themeColors.fixedColumnBackgroundColor,
-      borderBottomWidth: 1,
-      borderBottomColor: themeColors.fixedColumnBorderColor,
-      flexShrink: 0,
-      ...fixedColumnStyle,
-    },
-    tableBody: {
-      flex: 1,
-      ...tableBodyStyle,
-    },
-    tableBodyContainer: {
-      flexDirection: 'row',
-    },
-    fixedColumnsContainer: {
-      borderRightWidth: 1,
-      borderRightColor: themeColors.cellBorderColor,
-    },
-    scrollableColumnsContainer: {
-      flex: 1,
-    },
-    scrollableContent: {
-      flexDirection: 'column',
-    },
-    dataRow: {
-      flexDirection: 'row',
-      borderBottomWidth: 1,
-      borderBottomColor: themeColors.cellBorderColor,
-      height: cellHeight,
-    },
-    cell: {
-      padding: cellPadding,
-      borderRightWidth: 1,
-      borderRightColor: themeColors.cellBorderColor,
-      justifyContent: 'center',
-      alignItems: 'center',
-      minWidth: cellMinWidth,
-      height: cellHeight,
-      flexShrink: 0,
-      backgroundColor: themeColors.cellBackgroundColor,
-      ...cellStyle,
-    },
-    nameCell: {
-      backgroundColor: themeColors.cellBackgroundColor,
-    },
-    nameText: {
-      fontSize: fixedColumnTextSize,
-      fontWeight: fixedColumnFontWeight,
-      color: themeColors.fixedColumnTextColor,
-    },
-    cellText: {
-      fontSize: cellTextSize,
-      color: themeColors.cellTextColor,
-    },
-    footer: {
-      backgroundColor: themeColors.footerBackgroundColor,
-      padding: 12,
-      borderTopWidth: 1,
-      borderTopColor: footerBorderColor,
-      ...footerStyle,
-    },
-    footerText: {
-      fontSize: footerTextSize,
-      color: themeColors.footerTextColor,
-      textAlign: 'center',
-    },
-    headerCellContent: {
-      flexDirection: 'row',
-      alignItems: 'center',
-      justifyContent: 'center',
-      flex: 1,
-    },
-    sortIconContainer: {
-      marginLeft: 4,
-      marginRight: 4,
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-    sortableHeader: {
-      flex: 1,
-      width: '100%',
-      height: '100%',
-      justifyContent: 'center',
-      alignItems: 'center',
-    },
-  });
-
-  const displaySubtitle = headerSubtitle !== null 
-    ? headerSubtitle 
-    : `${data.length} ${data.length === 1 ? 'ETF' : 'ETFs'}`;
+  const count = deferredQuery && searchIndex ? rows.length : data.length;
+  const displaySubtitle = headerSubtitle ?? `${count} ${count === 1 ? 'ETF' : 'ETFs'}`;
+  const emptySearch = deferredQuery && searchIndex
+    ? <Text style={[styles.emptySearch, { color: textColor }]}>No ETFs found</Text>
+    : null;
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { backgroundColor: background }, containerStyle]}>
       <StatusBar barStyle={statusBarStyle} />
-      
       {showHeader && (
-        <View style={styles.header}>
-          <Text style={styles.headerTitle}>{headerTitle}</Text>
-          {displaySubtitle && <Text style={styles.headerSubtitle}>{displaySubtitle}</Text>}
-        </View>
-      )}
-      
-      {showTableHeader && columns.length > 0 && (
-        <View style={styles.tableHeader}>
-          <View 
-            style={[
-              styles.fixedColumn,
-              styles.headerCell,
-              {
-                width: getColumnWidth(columns[0]),
-              },
-            ]}
-            onLayout={(event) => {
-              if (autoSizeColumns) {
-                const { width } = event.nativeEvent.layout;
-                const minWidth = columns[0].width || minColumnWidth;
-                if (width > minWidth) {
-                  handleCellLayout(columns[0].key, width);
-                }
-              }
-            }}
-          >
-            {renderHeaderCellContent(columns[0])}
-          </View>
-          <ScrollView
-            ref={headerScrollRef}
-            horizontal
-            showsHorizontalScrollIndicator={showsHorizontalScrollIndicator}
-            scrollEventThrottle={scrollEventThrottle}
-            onScroll={handleHeaderScroll}
-            bounces={bounces}
-          >
-            <View style={styles.headerRow}>
-              {columns.slice(1).map((col) => (
-                <View
-                  key={col.key}
-                  style={[
-                    styles.headerCell,
-                    { 
-                      minWidth: col.width || cellMinWidth,
-                      width: getColumnWidth(col),
-                    },
-                  ]}
-                  onLayout={(event) => {
-                    if (autoSizeColumns) {
-                      const { width } = event.nativeEvent.layout;
-                      const minWidth = col.width || minColumnWidth;
-                      if (width > minWidth) {
-                        handleCellLayout(col.key, width);
-                      }
-                    }
-                  }}
-                >
-                  {renderHeaderCellContent(col)}
-                </View>
-              ))}
-            </View>
-          </ScrollView>
-        </View>
-      )}
-
-      <ScrollView 
-        style={styles.tableBody}
-        showsVerticalScrollIndicator={showsVerticalScrollIndicator}
-      >
-        <View style={styles.tableBodyContainer}>
-          {columns.length > 0 && (
-            <>
-              <View style={styles.fixedColumnsContainer}>
-                {sortedData.map((row, rowIdx) => (
-                  <View
-                    key={rowIdx}
-                    style={[
-                      styles.fixedColumn,
-                      styles.cell,
-                      styles.nameCell,
-                      {
-                        width: getColumnWidth(columns[0]),
-                      },
-                    ]}
-                    onLayout={(event) => {
-                      if (autoSizeColumns) {
-                        const { width } = event.nativeEvent.layout;
-                        const minWidth = columns[0].width || minColumnWidth;
-                        if (width > minWidth) {
-                          handleCellLayout(columns[0].key, width);
-                        }
-                      }
-                    }}
-                  >
-                    {renderFixedCellContent(row[columns[0].key], columns[0], row)}
-                  </View>
-                ))}
-              </View>
-              
-              <ScrollView 
-                ref={bodyHorizontalScrollRef}
-                horizontal 
-                showsHorizontalScrollIndicator={showsHorizontalScrollIndicator}
-                scrollEventThrottle={scrollEventThrottle}
-                onScroll={handleBodyScroll}
-                bounces={bounces}
-                style={styles.scrollableColumnsContainer}
-              >
-                <View style={styles.scrollableContent}>
-                  {sortedData.map((row, rowIdx) => (
-                    <View key={rowIdx} style={styles.dataRow}>
-                      {columns.slice(1).map((col) => {
-                        const value = row[col.key];
-                        return (
-                          <View
-                            key={col.key}
-                            style={[
-                              styles.cell,
-                              { 
-                                minWidth: col.width || cellMinWidth,
-                                width: getColumnWidth(col),
-                              },
-                            ]}
-                            onLayout={(event) => {
-                              if (autoSizeColumns) {
-                                const { width } = event.nativeEvent.layout;
-                                const minWidth = col.width || minColumnWidth;
-                                if (width > minWidth) {
-                                  handleCellLayout(col.key, width);
-                                }
-                              }
-                            }}
-                          >
-                            {renderCellContent(value, col, row)}
-                          </View>
-                        );
-                      })}
-                    </View>
-                  ))}
-                </View>
-              </ScrollView>
-            </>
+        <View style={[styles.header, {
+          backgroundColor: headerBackgroundColor,
+          paddingTop: statusBarHeight ?? StatusBar.currentHeight ?? 40,
+          height: headerHeight ?? undefined,
+        }, headerStyle]}>
+          <Text style={{ color: headerTitleColor, fontSize: headerTitleSize, fontWeight: 'bold' }}>{headerTitle}</Text>
+          {!!displaySubtitle && (
+            <Text style={{ color: headerSubtitleColor, fontSize: headerSubtitleSize, marginTop: 4 }}>{displaySubtitle}</Text>
           )}
         </View>
-      </ScrollView>
-
+      )}
+      {!!searchIndex && (
+        <TextInput
+          accessibilityLabel={searchPlaceholder}
+          autoCapitalize="none"
+          autoCorrect={false}
+          clearButtonMode="while-editing"
+          onChangeText={setQuery}
+          placeholder={searchPlaceholder}
+          placeholderTextColor={footerTextColor ?? palette.footerText}
+          returnKeyType="search"
+          value={query}
+          style={[styles.search, { color: textColor, backgroundColor: cellBackground, borderColor }]}
+        />
+      )}
+      <View style={styles.container} onLayout={handleViewportLayout}>
+        {viewport.width > 0 && viewport.height > 0 && (
+          <Animated.ScrollView
+            horizontal
+            bounces={bounces}
+            nestedScrollEnabled
+            onScroll={onHorizontalScroll}
+            scrollEventThrottle={scrollEventThrottle}
+            showsHorizontalScrollIndicator={showsHorizontalScrollIndicator}
+            keyboardShouldPersistTaps="handled"
+          >
+            <View style={{ width: scrollContentWidth, height: viewport.height }}>
+              {/* Keep the vertical list within the viewport so its scroll indicator can stay visible. */}
+              <Animated.View style={[styles.container, { width: viewport.width }, pinnedTransform]}>
+                {showTableHeader && fixedColumn && (
+                  <View style={[styles.tableHeader, { backgroundColor: headerColor }, tableHeaderStyle]}>
+                    {renderHeading(fixedColumn, true)}
+                    <Animated.View style={[styles.metrics, metricsTransform]}>
+                      {metricColumns.map((entry) => renderHeading(entry))}
+                    </Animated.View>
+                  </View>
+                )}
+                <FlatList
+                  ref={listRef}
+                  data={fixedColumn ? rows : EMPTY}
+                  keyExtractor={keyExtractor}
+                  renderItem={renderItem}
+                  getItemLayout={getItemLayout}
+                  ListEmptyComponent={emptySearch}
+                  initialNumToRender={16}
+                  maxToRenderPerBatch={16}
+                  windowSize={5}
+                  nestedScrollEnabled
+                  removeClippedSubviews={false}
+                  keyboardDismissMode="on-drag"
+                  keyboardShouldPersistTaps="handled"
+                  showsVerticalScrollIndicator={showsVerticalScrollIndicator}
+                  style={[styles.container, tableBodyStyle]}
+                />
+              </Animated.View>
+            </View>
+          </Animated.ScrollView>
+        )}
+      </View>
       {showFooter && (
-        <View style={styles.footer}>
-          <Text style={styles.footerText}>{footerText}</Text>
+        <View style={[styles.footer, {
+          backgroundColor: footerBackgroundColor ?? palette.footer,
+          borderTopColor: footerBorderColor,
+        }, footerStyle]}>
+          <Text style={{ color: footerTextColor ?? palette.footerText, fontSize: footerTextSize, textAlign: 'center' }}>{footerText}</Text>
         </View>
       )}
     </View>
   );
 };
 
-export default ETFTableNative;
+const styles = StyleSheet.create({
+  container: { flex: 1 },
+  header: { padding: 16 },
+  search: { margin: 12, borderWidth: 1, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  emptySearch: { padding: 24, textAlign: 'center' },
+  tableHeader: { flexDirection: 'row', overflow: 'hidden', zIndex: 1 },
+  row: { flexDirection: 'row', overflow: 'hidden' },
+  metrics: { flexDirection: 'row', flexShrink: 0 },
+  pinned: { zIndex: 1 },
+  cell: {
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderRightWidth: 1,
+    borderBottomWidth: 1,
+  },
+  heading: { flexDirection: 'row', alignItems: 'center', justifyContent: 'center' },
+  icon: { marginHorizontal: 4 },
+  footer: { padding: 12, borderTopWidth: 1 },
+});
 
+export default ETFTableNative;
